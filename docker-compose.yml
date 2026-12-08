@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 
 services:
 
@@ -11,3 +12,18 @@ services:
       - "8000:8000"
 
     restart: unless-stopped
+=======
+
+services:
+
+  fraud-api:
+
+    build: .
+
+    container_name: credit-card-fraud-api
+
+    ports:
+      - "8000:8000"
+
+    restart: unless-stopped
+>>>>>>> 96ef494f2432c26bf134ab2ca70762d83982a1d4
