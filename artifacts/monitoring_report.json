@@ -1,0 +1,9 @@
+{
+    "total_transactions": 275663,
+    "predicted_fraud": 536,
+    "predicted_normal": 275127,
+    "predicted_fraud_percentage": 0.1944,
+    "precision": 0.8470149253731343,
+    "recall": 0.959830866807611,
+    "f1_score": 0.8999008919722498
+}
