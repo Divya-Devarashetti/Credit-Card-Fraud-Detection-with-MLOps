@@ -1,21 +1,11 @@
 
-import os
-
-# Suppress GitPython warning from MLflow
-# IMPORTANT: Set this before importing MLflow
-os.environ["GIT_PYTHON_REFRESH"] = "quiet"
-
-import json
 import joblib
 import mlflow
 
 from pathlib import Path
 
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-
+from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 
@@ -25,189 +15,166 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
     roc_auc_score,
-    average_precision_score,
-    confusion_matrix
+    average_precision_score
 )
 
 from src.preprocessing import load_data, split_data
 
 
-# Project paths
+# =====================================
+# 1. PROJECT PATHS
+# =====================================
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
-ARTIFACT_DIR = ROOT_DIR / "artifacts"
-ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
+ARTIFACTS_DIR = ROOT_DIR / "artifacts"
+
+ARTIFACTS_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+MLFLOW_DB = ROOT_DIR / "mlflow.db"
+
+TRACKING_URI = f"sqlite:///{MLFLOW_DB.as_posix()}"
 
 
-# Create preprocessing pipeline
-def create_preprocessor(feature_columns):
+# =====================================
+# 2. MLFLOW CONFIGURATION
+# =====================================
 
-    numeric_columns = [
-        col for col in ["Time", "Amount"]
-        if col in feature_columns
-    ]
+mlflow.set_tracking_uri(TRACKING_URI)
 
-    numeric_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler())
-    ])
-
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("numeric", numeric_pipeline, numeric_columns)
-        ],
-        remainder="passthrough"
-    )
-
-    return preprocessor
+mlflow.set_experiment(
+    "Credit-Card-Fraud-Detection"
+)
 
 
-# Evaluate model
+# =====================================
+# 3. DEFINE MODELS
+# =====================================
+
+def get_models():
+
+    models = {
+
+        "Logistic_Regression": Pipeline([
+
+            ("scaler", StandardScaler()),
+
+            ("model", LogisticRegression(
+                max_iter=1000,
+                class_weight="balanced",
+                random_state=42
+            ))
+
+        ]),
+
+        "Random_Forest": Pipeline([
+
+            ("model", RandomForestClassifier(
+                n_estimators=200,
+                max_depth=15,
+                min_samples_split=5,
+                class_weight="balanced",
+                random_state=42,
+                n_jobs=-1
+            ))
+
+        ])
+
+    }
+
+    return models
+
+
+# =====================================
+# 4. EVALUATE MODEL
+# =====================================
+
 def evaluate_model(model, X_test, y_test):
 
-    predictions = model.predict(X_test)
+    y_pred = model.predict(X_test)
 
-    probabilities = model.predict_proba(X_test)[:, 1]
+    y_prob = model.predict_proba(X_test)[:, 1]
 
     metrics = {
-        "accuracy": float(
-            accuracy_score(y_test, predictions)
+
+        "accuracy": accuracy_score(y_test, y_pred),
+
+        "precision": precision_score(
+            y_test, y_pred, zero_division=0
         ),
 
-        "precision": float(
-            precision_score(
-                y_test, predictions, zero_division=0
-            )
+        "recall": recall_score(
+            y_test, y_pred, zero_division=0
         ),
 
-        "recall": float(
-            recall_score(
-                y_test, predictions, zero_division=0
-            )
+        "f1_score": f1_score(
+            y_test, y_pred, zero_division=0
         ),
 
-        "f1_score": float(
-            f1_score(
-                y_test, predictions, zero_division=0
-            )
-        ),
+        "roc_auc": roc_auc_score(y_test, y_prob),
 
-        "roc_auc": float(
-            roc_auc_score(y_test, probabilities)
-        ),
+        "pr_auc": average_precision_score(y_test, y_prob)
 
-        "pr_auc": float(
-            average_precision_score(y_test, probabilities)
-        ),
-
-        "confusion_matrix": confusion_matrix(
-            y_test, predictions
-        ).tolist()
     }
 
     return metrics
 
 
-# Train models
+# =====================================
+# 5. TRAIN MODELS
+# =====================================
+
 def train_models():
 
-    print("Starting model training...\n", flush=True)
+    print("\nStarting model training...", flush=True)
 
     # Load dataset
-    print("Loading dataset...\n", flush=True)
-
-    df, feature_columns = load_data()
+    df = load_data()
 
     # Split dataset
-    X_train, X_test, y_train, y_test = split_data(
-        df,
-        feature_columns
-    )
+    X_train, X_test, y_train, y_test = split_data(df)
 
-    # MLflow SQLite tracking
-    database_path = ROOT_DIR / "mlflow.db"
+    models = get_models()
 
-    tracking_uri = (
-        "sqlite:///" + database_path.as_posix()
-    )
-
-    mlflow.set_tracking_uri(tracking_uri)
-
-    mlflow.set_experiment(
-        "Credit-Card-Fraud-Detection"
-    )
-
-    # Define models
-    models = {
-
-        "Logistic_Regression": LogisticRegression(
-            max_iter=1000,
-            class_weight="balanced",
-            random_state=42
-        ),
-
-        "Random_Forest": RandomForestClassifier(
-            n_estimators=100,
-            max_depth=12,
-            min_samples_leaf=2,
-            class_weight="balanced",
-            random_state=42,
-            n_jobs=-1
-        )
-    }
-
-    all_metrics = {}
+    best_model = None
+    best_model_name = None
+    best_pr_auc = -1
 
     # Train each model
-    for model_name, algorithm in models.items():
+    for model_name, model in models.items():
 
-        print(
-            f"Training {model_name}...\n",
-            flush=True
-        )
-
-        pipeline = Pipeline([
-            (
-                "preprocessing",
-                create_preprocessor(feature_columns)
-            ),
-            ("model", algorithm)
-        ])
+        print(f"\nTraining {model_name}...", flush=True)
 
         with mlflow.start_run(run_name=model_name):
 
-            # Train model
-            pipeline.fit(X_train, y_train)
+            # Train
+            model.fit(X_train, y_train)
 
-            # Evaluate model
+            # Evaluate
             metrics = evaluate_model(
-                pipeline,
+                model,
                 X_test,
                 y_test
             )
 
-            # Display metrics
-            print(f"Model: {model_name}\n", flush=True)
+            print(f"\nModel: {model_name}", flush=True)
 
-            print("accuracy :", metrics["accuracy"])
-            print("precision :", metrics["precision"])
-            print("recall :", metrics["recall"])
-            print("f1_score :", metrics["f1_score"])
-            print("roc_auc :", metrics["roc_auc"])
-            print("pr_auc :", metrics["pr_auc"])
+            # Display metrics in requested format
+            for metric_name, value in metrics.items():
 
-            print()
+                print(
+                    f"{metric_name} : {value:.6f}",
+                    flush=True
+                )
 
-            # Save model locally
-            model_path = (
-                ARTIFACT_DIR /
-                f"{model_name.lower()}.joblib"
+            # MLflow parameters
+            mlflow.log_param(
+                "model_name",
+                model_name
             )
-
-            joblib.dump(pipeline, model_path)
-
-            # Log parameters
-            mlflow.log_param("model_name", model_name)
 
             mlflow.log_param(
                 "training_rows",
@@ -215,43 +182,53 @@ def train_models():
             )
 
             mlflow.log_param(
-                "feature_columns",
-                json.dumps(feature_columns)
+                "testing_rows",
+                len(X_test)
             )
 
-            # Log metrics
-            numeric_metrics = {
-                key: value
-                for key, value in metrics.items()
-                if isinstance(value, (int, float))
-            }
+            mlflow.log_param(
+                "number_of_features",
+                X_train.shape[1]
+            )
 
-            mlflow.log_metrics(numeric_metrics)
+            # MLflow metrics
+            mlflow.log_metrics(metrics)
 
-            # Log model file as MLflow artifact
+            # Save model
+            model_filename = (
+                f"{model_name.lower()}.joblib"
+            )
+
+            model_path = ARTIFACTS_DIR / model_filename
+
+            joblib.dump(model, model_path)
+
+            # Log model artifact
             mlflow.log_artifact(
                 str(model_path),
                 artifact_path="models"
             )
 
-            # Store metrics
-            all_metrics[model_name] = metrics
+            # Select best model using PR-AUC
+            if metrics["pr_auc"] > best_pr_auc:
 
-    # Save metrics JSON
-    metrics_path = ARTIFACT_DIR / "metrics.json"
+                best_pr_auc = metrics["pr_auc"]
 
-    with open(metrics_path, "w") as file:
+                best_model = model
 
-        json.dump(
-            all_metrics,
-            file,
-            indent=4
-        )
+                best_model_name = model_name
 
-    print(
-        "All models trained successfully!\n",
-        flush=True
+    # Save best model
+    best_model_path = (
+        ARTIFACTS_DIR / "fraud_pipeline.pkl"
     )
+
+    joblib.dump(
+        best_model,
+        best_model_path
+    )
+
+    print("\nAll models trained successfully!", flush=True)
 
     print(
         "Models saved inside artifacts folder.",
@@ -259,6 +236,11 @@ def train_models():
     )
 
 
+# =====================================
+# 6. MAIN
+# =====================================
+
 if __name__ == "__main__":
 
     train_models()
+

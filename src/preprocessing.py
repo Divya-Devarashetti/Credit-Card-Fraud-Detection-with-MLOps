@@ -1,31 +1,44 @@
 
 import pandas as pd
+
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 
 
-# Project root directory
+# =====================================
+# 1. PROJECT DIRECTORY
+# =====================================
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
-# Dataset location
 DATA_PATH = ROOT_DIR / "data" / "creditcard.csv"
 
-# Required feature columns
-BASE_FEATURE_COLUMNS = [
-    f"V{i}" for i in range(1, 29)
-] + ["Amount"]
 
-# Time is optional
-OPTIONAL_FEATURE_COLUMNS = ["Time"]
+# =====================================
+# 2. DATASET COLUMNS
+# =====================================
+
+# Your current CSV does not contain Time.
+
+FEATURE_COLUMNS = (
+    [f"V{i}" for i in range(1, 29)]
+    + ["Amount"]
+)
 
 TARGET_COLUMN = "Class"
 
+
+# =====================================
+# 3. LOAD DATASET
+# =====================================
 
 def load_data(path=DATA_PATH):
 
     print("Loading dataset...")
 
-    if not Path(path).is_file():
+    path = Path(path)
+
+    if not path.exists():
         raise FileNotFoundError(
             f"Dataset not found: {path}"
         )
@@ -34,52 +47,31 @@ def load_data(path=DATA_PATH):
 
     print("\nOriginal dataset shape:", df.shape)
 
-    # Clean column names
-    df.columns = (
-        df.columns.astype(str)
-        .str.replace("\ufeff", "", regex=False)
-        .str.strip()
-    )
+    # Check required columns
+    required_columns = FEATURE_COLUMNS + [TARGET_COLUMN]
 
-    print("\nAvailable columns:")
-    print(df.columns.tolist())
-
-    # Check required target column
-    if TARGET_COLUMN not in df.columns:
-        raise ValueError(
-            f"Target column '{TARGET_COLUMN}' is missing. "
-            "Please check that you are using the correct dataset."
-        )
-
-    # Check required feature columns
     missing_columns = [
-        col for col in BASE_FEATURE_COLUMNS
+        col for col in required_columns
         if col not in df.columns
     ]
 
     if missing_columns:
         raise ValueError(
-            f"Required feature columns are missing: {missing_columns}\n"
-            f"Available columns: {df.columns.tolist()}"
+            f"Missing required columns: {missing_columns}"
         )
 
-    # Use Time only when it exists
-    feature_columns = (
-        OPTIONAL_FEATURE_COLUMNS
-        + BASE_FEATURE_COLUMNS
-        if "Time" in df.columns
-        else BASE_FEATURE_COLUMNS
-    )
+    # Select required columns
+    df = df[required_columns].copy()
 
-    # Select features and target
-    df = df[feature_columns + [TARGET_COLUMN]].copy()
-
-    # Convert columns to numeric values
-    for col in feature_columns + [TARGET_COLUMN]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    # Remove duplicate records
+    # Remove duplicates
     df = df.drop_duplicates()
+
+    # Convert columns to numeric
+    for col in required_columns:
+        df[col] = pd.to_numeric(
+            df[col],
+            errors="coerce"
+        )
 
     # Replace infinite values
     df = df.replace(
@@ -90,36 +82,38 @@ def load_data(path=DATA_PATH):
     # Remove missing values
     df = df.dropna()
 
-    # Check target values
+    # Validate target
     if not set(df[TARGET_COLUMN].unique()).issubset({0, 1}):
         raise ValueError(
-            "Class column must contain only 0 and 1."
+            "Class must contain only 0 and 1."
         )
 
     if df[TARGET_COLUMN].nunique() != 2:
         raise ValueError(
-            "Dataset must contain both normal and fraud transactions."
+            "Dataset must contain both classes 0 and 1."
         )
 
     print("\nCleaned dataset shape:", df.shape)
 
-    print("\nFeatures used:")
-    print(feature_columns)
-
-    print("\nMissing values:", df.isnull().sum().sum())
+    print("\nMissing values:")
+    print(df.isnull().sum().sum())
 
     print("\nClass distribution:")
     print(df[TARGET_COLUMN].value_counts())
 
-    return df, feature_columns
+    return df
 
 
-def split_data(df, feature_columns):
+# =====================================
+# 4. SPLIT DATASET
+# =====================================
 
-    X = df[feature_columns]
-    y = df[TARGET_COLUMN].astype(int)
+def split_data(df):
 
-    # 80% training and 20% testing
+    X = df[FEATURE_COLUMNS]
+
+    y = df[TARGET_COLUMN]
+
     X_train, X_test, y_train, y_test = train_test_split(
         X,
         y,
@@ -129,25 +123,20 @@ def split_data(df, feature_columns):
     )
 
     print("\nTraining data:", X_train.shape)
-    print("Testing data:", X_test.shape)
+
+    print("\nTesting data:", X_test.shape)
 
     return X_train, X_test, y_train, y_test
 
 
-def preprocess_data(path=DATA_PATH):
-
-    df, feature_columns = load_data(path)
-
-    X_train, X_test, y_train, y_test = split_data(
-        df,
-        feature_columns
-    )
-
-    return X_train, X_test, y_train, y_test
-
+# =====================================
+# 5. MAIN EXECUTION
+# =====================================
 
 if __name__ == "__main__":
 
-    X_train, X_test, y_train, y_test = preprocess_data()
+    df = load_data()
+
+    X_train, X_test, y_train, y_test = split_data(df)
 
     print("\nPreprocessing completed successfully!")

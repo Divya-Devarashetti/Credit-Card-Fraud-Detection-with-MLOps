@@ -1,0 +1,26 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# MLflow local tracking
+mlruns/
+mlflow.db
+
+# Temporary files
+*.log
+.DS_Store
+
+# IDE
+.vscode/
+
+# Environment secrets
+.env
+
+# Keep generated model artifacts available
+# for Docker deployment and project demonstration.
+

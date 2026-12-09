@@ -4,11 +4,9 @@ import joblib
 
 from pathlib import Path
 
-
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
 ARTIFACT_DIR = ROOT_DIR / "artifacts"
-
 
 def select_best_model():
 
@@ -59,7 +57,6 @@ def select_best_model():
     print("\nBest model saved successfully!")
 
     print("Location:", destination_path)
-
 
 if __name__ == "__main__":
 
