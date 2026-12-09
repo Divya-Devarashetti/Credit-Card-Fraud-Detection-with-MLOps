@@ -24,3 +24,4 @@ mlflow.db
 # Keep generated model artifacts available
 # for Docker deployment and project demonstration.
 
+data/creditcard.csv
